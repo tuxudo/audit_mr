@@ -1,139 +1,64 @@
 Audit_MR Module
 ==============
 
-This is an unofficial module and requires some modifications to two core MunkiReport files.
+Unofficial module. Login, logout, failed login, and unauthorized attempts are written from core auth code. The Login Audit page is in the Admin menu and opens only for the `admin` role.
 
-Audits and lists login, logout, and login failures to MunkiReport. Resulting audit can be viewed in the `Login Audit` admin tab.
+Events are kept for 365 days. The client address is `REMOTE_ADDR` when that address is public. When the peer is a private or loopback address, the address stored is the right-most valid address in `X-Forwarded-For`.
 
- 
+
 File Modifications
 ---
-Two files need to be edited in order for this module to be able to capture and record logins
 
-* **`/munkireport-php/app/controllers/Auth.php`**
+This repo already contains these hooks. On another MunkiReport install, apply the same calls. Do not also record "Login Failed" in `Auth.php`; `AuthHandler` records each failure once.
 
-	**Line ~5** - Change: 
-	
-	`use \Controller, \View;`
-	
-	To: 
-	
-	`use \Controller, \View, \Audit_mr_model;`
+* **`app/controllers/Auth.php`**
 
-	**Line ~109** - Change: 
-			  
+	Add `\Audit_mr_model` to the `use` line.
+
+	`logout()` records the event only when a session exists, and a database error must not skip `session_destroy()`:
+
 	```
-	} else {
-	     error('Wrong username or password', 'auth.wrong_user_or_pass');
+	if (! $this->authorized()) {
+	    redirect('auth/login');
 	}
-	```
-	
-	To: 
-	
-	```
-	} else {
-	     // Load and audit the login
-	     $audit = new Audit_mr_model;
-	     $audit->add_audit_user("Login Failed", $login);
-	
-	     error('Wrong username or password', 'auth.wrong_user_or_pass');
+
+	try {
+	    $audit = new Audit_mr_model;
+	    $audit->add_audit("Logout");
+	} catch (\Throwable $e) {
+	    error_log('audit_mr: ' . $e->getMessage());
 	}
 	```
 
-	**Line ~151** - Change: 
-			  
-	```
-	// Initialize session
-	$this->authorized();
+* **`app/lib/munkireport/AuthHandler.php`**
 
-	// Check if saml
-	```
-	
-	To: 
-	
-	```
-	// Initialize session
-	$this->authorized();
+	Add `\Audit_mr_model` to the `use` line.
 
-	// Load and audit the logout
-	$audit = new Audit_mr_model;
-	$audit->add_audit("Logout");
+	After `session_regenerate_id()` on success, call `recordAudit('Login')`.
 
-	// Check if saml
-	```
+	On status `failed`, call `recordAudit('Login Failed', $login)` and return.
+	On status `unauthorized`, call `recordAudit('Unauthorized', $login)`, then the existing `error()`.
 
-* **`/munkireport-php/app/lib/munkireport/AuthHandler.php`**
+	If every mechanism returns false without one of those statuses (unknown user), and no alert was raised, call `recordAudit('Login Failed', $login)` once after the loop. Skip that when login or password is empty.
 
-	**Line ~4** - Change: 
-	
-	`use \Exception, \View, \Reportdata_model`
-	
-	To: 
-	
-	`use \Exception, \View, \Reportdata_model, \Audit_mr_model;`
+	`recordAudit()` catches `\Throwable` so a database error cannot block sign-in.
 
-	**Line ~38** - Change: 
-			  
-	```
-	session_regenerate_id();
+* **`app/lib/munkireport/AuthSaml.php`**
 
-	return true;
-	```
-	
-	To: 
-	
-	```
-	session_regenerate_id();
+	SAML does not go through `AuthHandler::login()`. In `acs()`:
 
-	// Load and audit the login
-	$audit = new Audit_mr_model;
-	$audit->add_audit("Login");
+	- Not authenticated: `add_audit_user('Login Failed', name id)`
+	- Authorized: `add_audit('Login')` after `setSessionProps()`
+	- Not allowed: `add_audit_user('Unauthorized', mapped user)` before the redirect
 
-	return true;
-	```
-	
-	
-	**Line ~62** - Change:
-  
-	```
-	if ($authObj->getAuthStatus() == 'failed'){
-		return false;
-	}
-	if ($authObj->getAuthStatus() == 'unauthorized'){
+	Catch `\Throwable` around those calls.
 
-		error('Not authorized', 'auth.not_authorized');
-	```
-	
-	
-	To: 
-
-	```
-	if ($authObj->getAuthStatus() == 'failed'){
-
-		// Load and audit the login
-		$audit = new Audit_mr_model;
-		$audit->add_audit_user("Login Failed", $login);
-
-		return false;
-	}
-	if ($authObj->getAuthStatus() == 'unauthorized'){
-
-		// Load and audit the login
-		$audit = new Audit_mr_model;
-		$audit->add_audit_user("Unauthorized", $login);
-
-		error('Not authorized', 'auth.not_authorized');
-	```
-	
-Remarks
----
-This module will likely NOT be updated for MunkiReport v6. That version of MunkiReport will use the framework's built in auditing. 
 
 Table Schema
 ---
 * username - (string) - Username of user doing action
 * ip_address - (text) - IP address of action
 * user_agent - (text) - User agent of user
-* timestamp - (big int) - Timestamp of when action happened
+* timestamp - (big int) - Timestamp of when action happened. Indexed.
 * action - (string) - What action happened
 * role - (string) - User's MunkiReport role

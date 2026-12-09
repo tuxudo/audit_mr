@@ -1,7 +1,6 @@
 {
     "audit_mr": "Login Audit",
     "audit_log": "MunkiReport Login Audit",
-
     "login": "Login",
     "login_failed": "Login Failed",
     "unauthorized": "Unauthorized",
@@ -10,10 +9,19 @@
     "user": "User",
     "manager": "Manager",
     "archiver": "Archiver",
-
+    "nobody": "Nobody",
     "timestamp": "Date and Time",
+    "timestamp_tooltip": "Time of the event. Hover a row for how long ago it was.",
     "ip_address": "IP Address",
+    "ip_address_tooltip": "Client address as-is if public; behind a proxy, the address the proxy added.",
     "action": "Action",
     "role": "Role",
-    "user_agent": "User Agent"
+    "user_agent": "User Agent",
+    "show_failed_logins": "Show Failed Logins",
+    "show_failed_logins_tooltip": "Login Failed and Unauthorized",
+    "reset_filter": "Reset Filter",
+    "reset_filter_tooltip": "Show every event",
+    "summary_24h": "Last 24 hours: __logins__ logins, __failed__ failed or unauthorized, __logouts__ logouts",
+    "retention_note": "Login events are kept for 5 years.",
+    "admins_only": "You need to be admin"
 }
